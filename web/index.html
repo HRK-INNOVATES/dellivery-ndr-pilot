@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Dellivery NDR Rescue Desk</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 0; background: #0f172a; color: #e2e8f0; }
+    header { display: flex; gap: 16px; padding: 14px 20px; background: #1e293b; border-bottom: 1px solid #334155; flex-wrap: wrap; }
+    .kpi { background: #0f172a; padding: 8px 14px; border-radius: 8px; border: 1px solid #334155; }
+    .layout { display: grid; grid-template-columns: 320px 1fr; height: calc(100vh - 70px); }
+    .queue { border-right: 1px solid #334155; overflow-y: auto; }
+    .row { padding: 12px 14px; border-bottom: 1px solid #1e293b; cursor: pointer; }
+    .row.active { background: #1e293b; }
+    .chat { display: flex; flex-direction: column; padding: 18px; gap: 12px; }
+    .msgs { flex: 1; overflow-y: auto; display: flex; flex-direction: column; gap: 8px; }
+    .msg { padding: 10px 12px; border-radius: 8px; max-width: 70%; }
+    .bot { background: #1e293b; align-self: flex-start; }
+    .customer { background: #2563eb; align-self: flex-end; }
+    .controls { display: flex; gap: 8px; flex-wrap: wrap; }
+    input, button { padding: 8px 12px; border-radius: 6px; border: 1px solid #475569; background: #0f172a; color: #f8fafc; }
+    button { background: #16a34a; border: none; cursor: pointer; font-weight: 600; }
+    button.warn { background: #d97706; }
+  </style>
+</head>
+<body>
+  <header id="kpis"></header>
+  <div class="layout">
+    <div class="queue" id="queue"></div>
+    <div class="chat">
+      <div id="thread-title">Select an NDR shipment</div>
+      <div class="msgs" id="msgs"></div>
+      <div class="controls">
+        <input id="reply" placeholder="Type customer reply (e.g. STOP, never ordered, pay now)..." style="flex:1" />
+        <button onclick="sendMsg()">Send Reply</button>
+        <button class="warn" onclick="toggleTakeover()">Take Over / Release</button>
+      </div>
+    </div>
+  </div>
+  <script>
+    let data = { items: [], summary: {} };
+    let selectedId = null;
+
+    async function refresh() {
+      const res = await fetch("/api/queue");
+      data = await res.json();
+      if (!selectedId && data.items[0]) selectedId = data.items[0].ndr_id;
+      render();
+    }
+
+    function render() {
+      const s = data.summary || {};
+      document.getElementById("kpis").innerHTML = `
+        <div class="kpi">Total: <b>${s.total || 0}</b></div>
+        <div class="kpi">Rescued/Paid: <b>${s.rescued || 0}</b></div>
+        <div class="kpi">RTO: <b>${s.rto || 0}</b></div>
+        <div class="kpi">Desk Handoff: <b>${s.handoff || 0}</b></div>
+        <div class="kpi">Opted Out: <b>${s.opted_out || 0}</b></div>
+        <div class="kpi">Cost/Rescue: <b>INR ${s.cost_per_rescue_inr || 0}</b></div>
+        <div class="kpi">Avoided RTO Value: <b>INR ${s.avoided_rto_value_inr || 0}</b></div>
+      `;
+      document.getElementById("queue").innerHTML = data.items.map(i => `
+        <div class="row ${i.ndr_id === selectedId ? "active" : ""}" onclick="selectRow('${i.ndr_id}')">
+          <div><b>${i.ndr_id}</b> · ${i.brand}</div>
+          <div style="font-size:12px;color:#94a3b8">${i.reason_code} · ${i.status}${i.human_takeover ? " · TAKEOVER" : ""}</div>
+        </div>
+      `).join("");
+
+      const current = data.items.find(i => i.ndr_id === selectedId);
+      if (!current) return;
+      document.getElementById("thread-title").innerText = `${current.ndr_id} (${current.awb}) — Rs.${current.cod_amount} — Status: ${current.status}`;
+      document.getElementById("msgs").innerHTML = current.messages.map(m =>
+        `<div class="msg ${m.sender}"><b>${m.sender}:</b> ${m.text}</div>`
+      ).join("");
+    }
+
+    function selectRow(id) { selectedId = id; render(); }
+
+    async function sendMsg() {
+      const input = document.getElementById("reply");
+      const text = input.value.trim();
+      if (!text || !selectedId) return;
+      await fetch("/api/message", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ndr_id: selectedId, text })
+      });
+      input.value = "";
+      await refresh();
+    }
+
+    async function toggleTakeover() {
+      const current = data.items.find(i => i.ndr_id === selectedId);
+      if (!current) return;
+      await fetch("/api/takeover", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ndr_id: selectedId, takeover: !current.human_takeover })
+      });
+      await refresh();
+    }
+
+    refresh();
+  </script>
+</body>
+</html>

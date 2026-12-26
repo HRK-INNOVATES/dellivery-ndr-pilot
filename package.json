@@ -1,0 +1,10 @@
+{
+  "name": "dellivery-ndr-pilot",
+  "version": "1.0.0",
+  "description": "Beginner-friendly Dellivery NDR Rescue Pilot with PII vault, deterministic policy engine, idempotent TMS client, and live desk console.",
+  "scripts": {
+    "start": "node src/api/server.js",
+    "replay": "node tests/replay.js",
+    "test": "node tests/policy.test.js"
+  }
+}
